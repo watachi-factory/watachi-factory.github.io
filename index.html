@@ -7142,7 +7142,6 @@
       .btn.ic-import{ background:#dd7a1f; }
       .btn.ic-import::before{ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpath d='m7 8 5-5 5 5'/%3E%3Cpath d='M12 13V3'/%3E%3C/svg%3E"); }
       .status{ font-size:.85rem; color:var(--ink2); margin-top:10px; min-height:1.3em; }
-      .share-diag{ font-size:.68rem; color:var(--ink2); opacity:.7; margin-top:2px; word-break:break-all; }
       /* export progress */
       .progress-wrap{ margin-top:12px; }
       .progress-bar{ height:10px; background:var(--chip); border:1px solid var(--line); border-radius:999px; overflow:hidden; }
@@ -7686,7 +7685,6 @@
             <button class="btn primary has-ic ic-share" id="shareResult" type="button">シェア</button>
           </div>
           <div class="status" id="status"></div>
-          <div class="share-diag" id="shareDiag" style="display:none;"></div>
           <p class="hint">作成ボタンを押すと動画が作られ、完成すると、この下に「シェア」ボタンが現れます。</p>
           </div>
         </div>
@@ -11844,8 +11842,6 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         // 処理を挟むと、ブラウザの「ユーザー操作の有効期限」が切れて
         // 共有シートが開けなくなる）。
         lastResult = { blob: blob, name: name, kind: kind, file: makeShareFile(blob, name) };
-        var sd = $("shareDiag");
-        if(sd){ sd.textContent = ""; sd.style.display = "none"; }
         $("resultTitle").textContent = "完成しました！";
         var kb = Math.max(1, Math.round(blob.size / 1024));
         var isMp4 = /\.mp4$/i.test(name) || (blob.type && blob.type.indexOf("mp4") >= 0);
@@ -11885,52 +11881,23 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       // 環境でも、実際に navigator.share を呼ぶと共有シートが開くことが
       // あるため、navigator.share が存在すればまず実際に呼んでみて、
       // 失敗した場合（本人が閉じたキャンセル＝AbortError を除く）だけ
-      // ダウンロード保存に切り替える。canShare の結果は診断情報として
-      // 記録するだけにする。
+      // ダウンロード保存に切り替える。
       // 共有シートが使えない場合はダウンロードで保存し、保存先が分かる
-      // ようファイル名と保存場所を具体的に知らせる。その際、デバッグの
-      // ため失敗理由（エラー名）を小さく併記する（当面の診断用）。
+      // ようファイル名と保存場所を具体的に知らせる。
       $("shareResult").addEventListener("click", function(){
         if(!lastResult){ setStatus("まず作成ボタンでファイルを作成してください"); return; }
         var result = lastResult;
-        var diagEl = $("shareDiag");
-        function showDiag(text){
-          if(!diagEl) return;
-          if(text){ diagEl.textContent = text; diagEl.style.display = "block"; }
-          else { diagEl.textContent = ""; diagEl.style.display = "none"; }
-        }
-        function errLabel(err){
-          if(!err) return "不明なエラー";
-          var n = err.name || "Error";
-          var m = err.message ? String(err.message) : "";
-          return m ? (n + "：" + m) : n;
-        }
-        function fallbackDownload(reason){
+        function fallbackDownload(){
           downloadBlob(result.blob, result.name);
-          // ダウンロードはフレーム内ではブロックされ無言で失敗することが
+          // ダウンロードはこの開き方ではブロックされ無言で失敗することが
           // あり、ページ側では成功を確認できない。「保存しました」と
           // 断言せず、確認先を案内する。
           setStatus("保存先の選択画面を開けなかったため、「" + result.name + "」のダウンロードを試みました。この開き方ではダウンロード自体がブロックされ、保存できていない場合があります。ファイルアプリの「ダウンロード」をご確認ください。");
-          showDiag(reason ? "（診断用情報：共有できませんでした — " + reason + "）" : "");
         }
-        showDiag("");
         var file = result.file || makeShareFile(result.blob, result.name);
-        if(!file){ fallbackDownload("Fileを作成できませんでした"); return; }
-        if(!navigator.share){ fallbackDownload("navigator.share がありません"); return; }
+        if(!file){ fallbackDownload(); return; }
+        if(!navigator.share){ fallbackDownload(); return; }
         var data = { files: [file] };
-        // canShare は診断用に結果を記録するだけで、試行の可否には使わない。
-        var canShareNote = "canShareなし";
-        if(navigator.canShare){
-          try { canShareNote = navigator.canShare(data) ? "canShare=true" : "canShare=false"; }
-          catch(e){ canShareNote = "canShareで例外（" + errLabel(e) + "）"; }
-        }
-        // 切り分け用に「フレーム内で動いているか」も診断に含める。
-        // 公開リンク経由（フレーム内）でのみ共有・ダウンロードが失敗し、
-        // アプリ内（トップレベル相当）では成功する、という環境差の
-        // 手がかりになるため。
-        var frameNote = "トップレベル";
-        try { frameNote = (window.self !== window.top) ? "フレーム内" : "トップレベル"; } catch(e) { frameNote = "フレーム内（判定時例外）"; }
-        var diagSuffix = "／" + canShareNote + "／" + frameNote;
         try {
           var p = navigator.share(data);
           if(p && p.catch){
@@ -11938,11 +11905,11 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
               // 本人が共有シートを閉じた（キャンセル）ときは何もしない。
               // それ以外の失敗はダウンロード保存に切り替える。
               if(err && err.name === "AbortError") return;
-              fallbackDownload(errLabel(err) + diagSuffix);
+              fallbackDownload();
             });
           }
         } catch(e) {
-          fallbackDownload(errLabel(e) + diagSuffix);
+          fallbackDownload();
         }
       });
 
